@@ -1,0 +1,12 @@
+node_modules/
+dist/
+server/data/*.db*
+.env
+*.jks
+*.keystore
+keystore.properties
+client/android/.gradle/
+client/android/app/build/
+client/android/build/
+client/ios/App/Pods/
+.DS_Store

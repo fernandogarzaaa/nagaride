@@ -1,0 +1,36 @@
+{
+  "name": "NagaRide — Naga City Commuter & Transit",
+  "short_name": "NagaRide",
+  "description": "Live jeepney & tricycle tracking, satellite maps, stoplight & traffic reporting, and community threads for Naga City.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F8FAFC",
+  "theme_color": "#0D5C63",
+  "categories": ["navigation", "travel", "social"],
+  "icons": [
+    {
+      "src": "/app-icon.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Live Satellite Map",
+      "short_name": "Map",
+      "url": "/?tab=map"
+    },
+    {
+      "name": "Community Threads",
+      "short_name": "Threads",
+      "url": "/?tab=threads"
+    },
+    {
+      "name": "Report Stoplight",
+      "short_name": "Stoplights",
+      "url": "/?tab=traffic"
+    }
+  ]
+}

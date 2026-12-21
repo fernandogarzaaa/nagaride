@@ -1,0 +1,17 @@
+services:
+  nagaride:
+    build: .
+    ports:
+      - "4000:4000"
+    environment:
+      - NODE_ENV=production
+      - PORT=4000
+      - SIMULATE_VEHICLES=true
+      # - DRIVER_API_KEY=your-secret-driver-key
+      # - OPENAI_API_KEY=your-openai-key
+    volumes:
+      - nagaride_data:/app/server/data
+    restart: unless-stopped
+
+volumes:
+  nagaride_data:

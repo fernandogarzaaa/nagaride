@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: nagaride
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/health
+    disk:
+      name: nagaride-sqlite
+      mountPath: /app/server/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 4000
+      - key: SIMULATE_VEHICLES
+        value: "true"
