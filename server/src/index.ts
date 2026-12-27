@@ -13,11 +13,26 @@ import {
 } from './data/nagaData.js';
 import { generateAiCommuteAdvice, generateTrafficPrediction } from './ai.js';
 
+import {
+  ALLOWED_CHANNELS,
+  ALLOWED_FLOOD_STATUS,
+  ALLOWED_STOPLIGHT_STATUS,
+  ALLOWED_TRAFFIC_LEVEL,
+  ALLOWED_VEHICLE_TYPES,
+  cleanText,
+  isValidNagaCoord,
+  rateLimit,
+  securityHeaders,
+} from './security.js';
+
 seedDatabase();
 
 const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+app.use(securityHeaders);
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '64kb' }));
 
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
@@ -42,7 +57,7 @@ function getAllActiveVehicles(): LiveVehicle[] {
 function upsertRealVehicleTelemetry(payload: any): LiveVehicle | null {
   const lat = Number(payload?.lat);
   const lng = Number(payload?.lng);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (!isValidNagaCoord(lat, lng)) return null;
 
   const route = NAGA_ROUTES.find((r) => r.id === payload.routeId || r.code === payload.routeCode) || NAGA_ROUTES[0];
   const plate = String(payload.plateNumber || 'LIVE-UNIT').toUpperCase().slice(0, 16);
@@ -208,14 +223,14 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
-app.post('/api/vehicles/telemetry', (req, res) => {
+app.post('/api/vehicles/telemetry', rateLimit('telemetry', 60, 60_000), (req, res) => {
   if (DRIVER_API_KEY && req.headers['x-driver-key'] !== DRIVER_API_KEY) {
     res.status(401).json({ error: 'Invalid driver telemetry key' });
     return;
   }
   const updated = upsertRealVehicleTelemetry(req.body);
   if (!updated) {
-    res.status(400).json({ error: 'Valid lat and lng coordinates are required' });
+    res.status(400).json({ error: 'Valid Naga City lat/lng coordinates are required' });
     return;
   }
   broadcast('vehicles:update', getAllActiveVehicles());
@@ -223,7 +238,7 @@ app.post('/api/vehicles/telemetry', (req, res) => {
 });
 
 app.delete('/api/vehicles/telemetry/:id', (req, res) => {
-  realVehicles.delete(req.params.id);
+  realVehicles.delete(cleanText(req.params.id, 64));
   broadcast('vehicles:update', getAllActiveVehicles());
   res.json({ ok: true });
 });
@@ -255,12 +270,24 @@ app.get('/api/threads', (req, res) => {
   res.json(getThreadsWithReplies(channel));
 });
 
-app.post('/api/threads', (req, res) => {
-  const { channel, author, vehicleType, plateOrToda, routeCode, rating, tags, title, body } = req.body;
+app.post('/api/threads', rateLimit('threads', 20, 60_000), (req, res) => {
+  const title = cleanText(req.body?.title, 140);
+  const body = cleanText(req.body?.body, 1200);
   if (!title || !body) {
     res.status(400).json({ error: 'Title and body are required' });
     return;
   }
+  const channel = ALLOWED_CHANNELS.has(req.body?.channel) ? req.body.channel : 'jeepney-reviews';
+  const vehicleType = ALLOWED_VEHICLE_TYPES.has(req.body?.vehicleType) ? req.body.vehicleType : 'jeepney';
+  const author = cleanText(req.body?.author, 40) || 'NagaCommuter';
+  const plateOrToda = cleanText(req.body?.plateOrToda, 24) || null;
+  const routeCode = cleanText(req.body?.routeCode, 16) || null;
+  const rawRating = Number(req.body?.rating);
+  const rating = Number.isInteger(rawRating) && rawRating >= 1 && rawRating <= 5 ? rawRating : null;
+  const tags = Array.isArray(req.body?.tags)
+    ? req.body.tags.slice(0, 6).map((t: unknown) => cleanText(t, 28)).filter(Boolean)
+    : [];
+
   const id = `th-${Date.now()}`;
   const createdAt = new Date().toISOString();
   db.prepare(`
@@ -268,14 +295,14 @@ app.post('/api/threads', (req, res) => {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     id,
-    channel || 'jeepney-reviews',
-    author || 'NagaCommuter',
+    channel,
+    author,
     'Verified Commuter',
-    vehicleType || 'jeepney',
-    plateOrToda || null,
-    routeCode || null,
-    typeof rating === 'number' ? rating : null,
-    JSON.stringify(Array.isArray(tags) ? tags : []),
+    vehicleType,
+    plateOrToda,
+    routeCode,
+    rating,
+    JSON.stringify(tags),
     title,
     body,
     1,
@@ -289,11 +316,17 @@ app.post('/api/threads', (req, res) => {
   res.status(201).json(created);
 });
 
-app.post('/api/threads/:id/replies', (req, res) => {
-  const { id } = req.params;
-  const { author, body } = req.body;
+app.post('/api/threads/:id/replies', rateLimit('replies', 30, 60_000), (req, res) => {
+  const id = cleanText(req.params.id, 64);
+  const body = cleanText(req.body?.body, 600);
+  const author = cleanText(req.body?.author, 40) || 'NagaCommuter';
   if (!body) {
     res.status(400).json({ error: 'Reply body is required' });
+    return;
+  }
+  const exists = db.prepare('SELECT id FROM threads WHERE id = ?').get(id);
+  if (!exists) {
+    res.status(404).json({ error: 'Thread not found' });
     return;
   }
   const replyId = `rep-${Date.now()}`;
@@ -301,15 +334,15 @@ app.post('/api/threads/:id/replies', (req, res) => {
   db.prepare(`
     INSERT INTO thread_replies (id, thread_id, author, author_badge, body, created_at)
     VALUES (?, ?, ?, ?, ?, ?)
-  `).run(replyId, id, author || 'NagaCommuter', 'Commuter', body, createdAt);
+  `).run(replyId, id, author, 'Commuter', body, createdAt);
 
-  const reply = { id: replyId, threadId: id, author: author || 'NagaCommuter', authorBadge: 'Commuter', body, createdAt };
+  const reply = { id: replyId, threadId: id, author, authorBadge: 'Commuter', body, createdAt };
   broadcast('threads:reply', reply);
   res.status(201).json(reply);
 });
 
-app.post('/api/threads/:id/upvote', (req, res) => {
-  const { id } = req.params;
+app.post('/api/threads/:id/upvote', rateLimit('upvotes', 40, 60_000), (req, res) => {
+  const id = cleanText(req.params.id, 64);
   db.prepare('UPDATE threads SET upvotes = upvotes + 1 WHERE id = ?').run(id);
   const row = db.prepare('SELECT id, upvotes FROM threads WHERE id = ?').get(id) as any;
   if (!row) {
@@ -324,37 +357,50 @@ app.get('/api/stoplights', (_req, res) => {
   res.json(getStoplightsFromDb());
 });
 
-app.post('/api/stoplights/report', (req, res) => {
-  const { id, intersection, lat, lng, status, reportedBy } = req.body;
+app.post('/api/stoplights/report', rateLimit('stoplights', 30, 60_000), (req, res) => {
+  const id = cleanText(req.body?.id, 64);
+  const intersection = cleanText(req.body?.intersection, 100);
+  const status = ALLOWED_STOPLIGHT_STATUS.has(req.body?.status) ? req.body.status : 'working';
+  const reportedBy = cleanText(req.body?.reportedBy, 40) || 'NagaCommuter';
+  const lat = Number(req.body?.lat);
+  const lng = Number(req.body?.lng);
   const now = new Date().toISOString();
+
   if (id) {
     db.prepare('UPDATE stoplights SET status = ?, reported_by = ?, updated_at = ?, upvotes = upvotes + 1 WHERE id = ?').run(
-      status || 'working',
-      reportedBy || 'NagaCommuter',
+      status,
+      reportedBy,
       now,
       id
     );
   } else if (intersection) {
+    const safeLat = isValidNagaCoord(lat, lng) ? lat : 13.6218;
+    const safeLng = isValidNagaCoord(lat, lng) ? lng : 123.1948;
     const newId = `sl-${Date.now()}`;
     db.prepare(`
       INSERT INTO stoplights (id, intersection, lat, lng, status, cycle_seconds, reported_by, upvotes, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(newId, intersection, lat || 13.6218, lng || 123.1948, status || 'working', 60, reportedBy || 'NagaCommuter', 1, now);
+    `).run(newId, intersection, safeLat, safeLng, status, 60, reportedBy, 1, now);
+  } else {
+    res.status(400).json({ error: 'Stoplight id or intersection is required' });
+    return;
   }
   const updated = getStoplightsFromDb();
   broadcast('stoplights:update', updated);
   res.json(updated);
 });
 
-app.post('/api/stoplights/:id/upvote', (req, res) => {
-  db.prepare('UPDATE stoplights SET upvotes = upvotes + 1 WHERE id = ?').run(req.params.id);
+app.post('/api/stoplights/:id/upvote', rateLimit('upvotes', 40, 60_000), (req, res) => {
+  db.prepare('UPDATE stoplights SET upvotes = upvotes + 1 WHERE id = ?').run(cleanText(req.params.id, 64));
   const updated = getStoplightsFromDb();
   broadcast('stoplights:update', updated);
   res.json(updated);
 });
 
-app.post('/api/traffic/report', (req, res) => {
-  const { id, level, note } = req.body;
+app.post('/api/traffic/report', rateLimit('traffic', 30, 60_000), (req, res) => {
+  const id = cleanText(req.body?.id, 64);
+  const level = ALLOWED_TRAFFIC_LEVEL.has(req.body?.level) ? req.body.level : 'moderate';
+  const note = cleanText(req.body?.note, 180) || 'Updated by commuter';
   const speedMap: Record<string, { speed: number; delay: number }> = {
     smooth: { speed: 36, delay: 0 },
     moderate: { speed: 22, delay: 4 },
@@ -363,10 +409,10 @@ app.post('/api/traffic/report', (req, res) => {
   };
   const metrics = speedMap[level] || speedMap.moderate;
   db.prepare('UPDATE traffic_segments SET level = ?, avg_speed_kmh = ?, delay_mins = ?, note = ?, updated_at = ? WHERE id = ?').run(
-    level || 'moderate',
+    level,
     metrics.speed,
     metrics.delay,
-    note || 'Updated by commuter',
+    note,
     new Date().toISOString(),
     id
   );
@@ -429,16 +475,19 @@ app.get('/api/floods', (_req, res) => {
   res.json(getFloodAlertsFromDb());
 });
 
-app.post('/api/floods/report', (req, res) => {
-  const { id, status, note, reportedBy } = req.body;
-  if (!id || !status) {
-    res.status(400).json({ error: 'Zone id and status are required' });
+app.post('/api/floods/report', rateLimit('floods', 25, 60_000), (req, res) => {
+  const id = cleanText(req.body?.id, 64);
+  const status = cleanText(req.body?.status, 24);
+  const reportedBy = cleanText(req.body?.reportedBy, 40) || 'NagaCommuter';
+  const note = cleanText(req.body?.note, 180) || `Updated by ${reportedBy}`;
+  if (!id || !ALLOWED_FLOOD_STATUS.has(status)) {
+    res.status(400).json({ error: 'Valid zone id and flood status are required' });
     return;
   }
   db.prepare('UPDATE flood_alerts SET status = ?, note = ?, reported_by = ?, updated_at = ? WHERE id = ?').run(
     status,
-    note || `Updated by ${reportedBy || 'NagaCommuter'}`,
-    reportedBy || 'NagaCommuter',
+    note,
+    reportedBy,
     new Date().toISOString(),
     id
   );
@@ -447,13 +496,16 @@ app.post('/api/floods/report', (req, res) => {
   res.json(updated);
 });
 
-app.post('/api/trips/share', (req, res) => {
-  const { routeCode, plateNumber, origin, destination } = req.body;
+app.post('/api/trips/share', rateLimit('trips', 20, 60_000), (req, res) => {
+  const routeCode = cleanText(req.body?.routeCode, 16) || 'J1';
+  const plateNumber = cleanText(req.body?.plateNumber, 24) || 'NBC-412';
+  const origin = cleanText(req.body?.origin, 80) || 'Centro';
+  const destination = cleanText(req.body?.destination, 80) || 'Robinsons Naga';
   const shareId = `TRIP-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
   db.prepare(`
     INSERT INTO trip_shares (id, user_id, route_code, plate_number, origin, destination, status, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(shareId, 'demo-user', routeCode || 'J1', plateNumber || 'NBC-412', origin || 'Centro', destination || 'Robinsons Naga', 'active', new Date().toISOString());
+  `).run(shareId, 'demo-user', routeCode, plateNumber, origin, destination, 'active', new Date().toISOString());
 
   res.status(201).json({
     shareId,
@@ -463,7 +515,8 @@ app.post('/api/trips/share', (req, res) => {
 });
 
 app.get('/api/trips/:shareId', (req, res) => {
-  const row = db.prepare('SELECT * FROM trip_shares WHERE id = ?').get(req.params.shareId) as any;
+  const shareId = cleanText(req.params.shareId, 32);
+  const row = db.prepare('SELECT * FROM trip_shares WHERE id = ?').get(shareId) as any;
   if (!row) {
     res.status(404).json({ error: 'Shared trip not found' });
     return;
@@ -492,7 +545,30 @@ if (fs.existsSync(clientDist)) {
   });
 }
 
+// Global error handler (prevents leaking stack traces)
+app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error('Unhandled server error:', err);
+  res.status(500).json({ error: 'Internal server error' });
+});
+
 const PORT = Number(process.env.PORT || 4000);
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`NagaRide API & WebSocket server running on http://localhost:${PORT}`);
 });
+
+function shutdown(signal: string) {
+  console.log(`Received ${signal}, shutting down NagaRide cleanly...`);
+  clearInterval(heartbeatInterval);
+  wss.close();
+  server.close(() => {
+    try {
+      db.close();
+    } catch {
+      // ignore
+    }
+    process.exit(0);
+  });
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));

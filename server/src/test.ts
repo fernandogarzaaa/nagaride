@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { NAGA_LANDMARKS, NAGA_ROUTES, INITIAL_STOPLIGHTS, INITIAL_TRAFFIC } from './data/nagaData.js';
 import { generateAiCommuteAdvice, generateTrafficPrediction } from './ai.js';
 import { seedDatabase, getStoplightsFromDb, getTrafficFromDb, getFloodAlertsFromDb } from './db.js';
+import { cleanText, isValidNagaCoord, ALLOWED_FLOOD_STATUS, ALLOWED_STOPLIGHT_STATUS } from './security.js';
 
 describe('NagaRide Citywide Data & AI Engine', () => {
   it('covers all 27 Naga City barangays and outer corridors', () => {
@@ -35,5 +36,17 @@ describe('NagaRide Citywide Data & AI Engine', () => {
     const prediction = generateTrafficPrediction(INITIAL_TRAFFIC, INITIAL_STOPLIGHTS);
     assert.equal(prediction.window, 'Next 45 minutes');
     assert.ok(prediction.hotspots.length > 0);
+  });
+
+  it('enforces Naga City geo bounds, text sanitization, and allowed status enums', () => {
+    assert.equal(isValidNagaCoord(13.6218, 123.1948), true);
+    assert.equal(isValidNagaCoord(13.6675, 123.2712), true);
+    assert.equal(isValidNagaCoord(0, 0), false);
+    assert.equal(isValidNagaCoord(NaN, 123.2), false);
+
+    assert.equal(cleanText('  hello\u0000world  ', 8), 'hellowor');
+    assert.equal(ALLOWED_STOPLIGHT_STATUS.has('outage'), true);
+    assert.equal(ALLOWED_STOPLIGHT_STATUS.has('invalid'), false);
+    assert.equal(ALLOWED_FLOOD_STATUS.has('ankle_deep'), true);
   });
 });

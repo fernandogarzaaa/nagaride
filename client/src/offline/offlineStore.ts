@@ -45,7 +45,7 @@ export function enqueueOfflineAction(action: Omit<QueuedAction, 'id' | 'createdA
       id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       createdAt: new Date().toISOString(),
     },
-  ];
+  ].slice(-50);
   localStorage.setItem(QUEUE_KEY, JSON.stringify(next));
   return next;
 }

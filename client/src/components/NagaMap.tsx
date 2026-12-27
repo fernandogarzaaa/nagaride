@@ -19,6 +19,15 @@ interface NagaMapProps {
 
 type MapLayerMode = 'street' | 'satellite' | 'hybrid';
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export const NagaMap: React.FC<NagaMapProps> = ({
   routes,
   vehicles,
@@ -136,9 +145,9 @@ export const NagaMap: React.FC<NagaMapProps> = ({
       })
         .bindPopup(
           `<div class="map-popup">
-            <strong>${route.code} · ${route.name}</strong><br/>
+            <strong>${escapeHtml(route.code)} · ${escapeHtml(route.name)}</strong><br/>
             <span>Fare: ₱${route.fareRegular} Reg / ₱${route.fareDiscounted} Disc</span><br/>
-            <span>Every ${route.frequencyMins} mins · ${route.operatingHours}</span>
+            <span>Every ${route.frequencyMins} mins · ${escapeHtml(route.operatingHours)}</span>
           </div>`
         )
         .addTo(group);
@@ -171,10 +180,10 @@ export const NagaMap: React.FC<NagaMapProps> = ({
       })
         .bindPopup(
           `<div class="map-popup">
-            <strong>${seg.corridor}</strong><br/>
-            <span>Status: ${seg.level.toUpperCase()} (${seg.avgSpeedKmh} km/h)</span><br/>
+            <strong>${escapeHtml(seg.corridor)}</strong><br/>
+            <span>Status: ${escapeHtml(seg.level.toUpperCase())} (${seg.avgSpeedKmh} km/h)</span><br/>
             <span>Est. Delay: +${seg.delayMins} mins</span><br/>
-            <small>${seg.note}</small>
+            <small>${escapeHtml(seg.note)}</small>
           </div>`
         )
         .addTo(group);
