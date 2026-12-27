@@ -30,6 +30,7 @@ import {
 } from './offline/offlineStore';
 import type {
   CommunityThread,
+  FloodAlert,
   Landmark,
   LiveVehicle,
   Stoplight,
@@ -47,7 +48,15 @@ export function App() {
   const [vehicles, setVehicles] = useState<LiveVehicle[]>([]);
   const [traffic, setTraffic] = useState<TrafficSegment[]>([]);
   const [stoplights, setStoplights] = useState<Stoplight[]>([]);
+  const [floodAlerts, setFloodAlerts] = useState<FloodAlert[]>([]);
   const [threads, setThreads] = useState<CommunityThread[]>([]);
+  const [sharedTrip, setSharedTrip] = useState<{
+    id: string;
+    routeCode: string;
+    plateNumber: string;
+    origin: string;
+    destination: string;
+  } | null>(null);
   const [user, setUser] = useState<UserProfile>({
     id: 'demo-user',
     displayName: 'Naga Commuter',
@@ -87,6 +96,7 @@ export function App() {
       setVehicles(data.vehicles || []);
       setTraffic(data.traffic || []);
       setStoplights(data.stoplights || []);
+      setFloodAlerts(data.floodAlerts || []);
       setThreads(data.threads || []);
       if (data.user) setUser(data.user);
       saveOfflineSnapshot(data);
@@ -98,6 +108,7 @@ export function App() {
         setVehicles(cached.data.vehicles || []);
         setTraffic(cached.data.traffic || []);
         setStoplights(cached.data.stoplights || []);
+        setFloodAlerts(cached.data.floodAlerts || []);
         setThreads(cached.data.threads || []);
         if (cached.data.user) setUser(cached.data.user);
         showToast('Offline mode: loaded cached Naga City routes & reports');
@@ -107,7 +118,19 @@ export function App() {
 
   useEffect(() => {
     loadBootstrap();
-  }, [loadBootstrap]);
+    const tripId = new URLSearchParams(window.location.search).get('trip');
+    if (tripId) {
+      fetch(`/api/trips/${encodeURIComponent(tripId)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((trip) => {
+          if (trip) {
+            setSharedTrip(trip);
+            showToast(`Tracking shared ride ${trip.id} (${trip.routeCode})`);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [loadBootstrap, showToast]);
 
   const wsRef = useRef<WebSocket | null>(null);
   const [isBroadcasting, setIsBroadcasting] = useState(false);
@@ -137,6 +160,7 @@ export function App() {
           if (msg.type === 'vehicles:update') setVehicles(msg.payload);
           if (msg.type === 'stoplights:update') setStoplights(msg.payload);
           if (msg.type === 'traffic:update') setTraffic(msg.payload);
+          if (msg.type === 'floods:update') setFloodAlerts(msg.payload);
           if (msg.type === 'threads:new') {
             setThreads((prev) => (prev.some((t) => t.id === msg.payload.id) ? prev : [msg.payload, ...prev]));
           }
@@ -573,10 +597,36 @@ export function App() {
           <TrafficStoplightPanel
             stoplights={stoplights}
             traffic={traffic}
+            floodAlerts={floodAlerts}
             onReportStoplight={handleReportStoplight}
             onUpvoteStoplight={handleUpvoteStoplight}
             onUpdateTraffic={handleUpdateTraffic}
+            onUpdateFlood={async (id, status) => {
+              const updated = await postOrQueue(
+                '/api/floods/report',
+                { id, status, reportedBy: user.displayName },
+                'Flood Report'
+              );
+              if (Array.isArray(updated)) {
+                setFloodAlerts(updated);
+                showToast('Flood advisory updated');
+              }
+            }}
           />
+        )}
+
+        {sharedTrip && activeTab === 'map' && (
+          <div className="map-bottom-sheet" style={{ top: 62, bottom: 'auto', zIndex: 550 }}>
+            <div className="sheet-header">
+              <strong>📍 Shared Ride {sharedTrip.id}</strong>
+              <button type="button" className="icon-close" onClick={() => setSharedTrip(null)}>
+                <X size={16} />
+              </button>
+            </div>
+            <p className="muted-text" style={{ margin: '4px 0 0' }}>
+              Route {sharedTrip.routeCode} · {sharedTrip.plateNumber} · {sharedTrip.origin} → {sharedTrip.destination}
+            </p>
+          </div>
         )}
 
         {activeTab === 'assist' && (

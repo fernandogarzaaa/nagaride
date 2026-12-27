@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
-import { AlertTriangle, CheckCircle2, Clock, ThumbsUp, TrafficCone, ZapOff } from 'lucide-react';
-import type { Stoplight, TrafficSegment } from '../types';
+import { AlertTriangle, CheckCircle2, Clock, CloudRain, ThumbsUp, TrafficCone, ZapOff } from 'lucide-react';
+import type { FloodAlert, Stoplight, TrafficSegment } from '../types';
 
 interface TrafficStoplightPanelProps {
   stoplights: Stoplight[];
   traffic: TrafficSegment[];
+  floodAlerts: FloodAlert[];
   onReportStoplight: (id: string, status: Stoplight['status']) => Promise<void>;
   onUpvoteStoplight: (id: string) => Promise<void>;
   onUpdateTraffic: (id: string, level: TrafficSegment['level'], note: string) => Promise<void>;
+  onUpdateFlood: (id: string, status: FloodAlert['status']) => Promise<void>;
 }
 
 const STATUS_META: Record<Stoplight['status'], { label: string; colorClass: string; icon: React.ReactNode }> = {
@@ -20,9 +22,11 @@ const STATUS_META: Record<Stoplight['status'], { label: string; colorClass: stri
 export const TrafficStoplightPanel: React.FC<TrafficStoplightPanelProps> = ({
   stoplights,
   traffic,
+  floodAlerts,
   onReportStoplight,
   onUpvoteStoplight,
   onUpdateTraffic,
+  onUpdateFlood,
 }) => {
   const [reportingId, setReportingId] = useState<string | null>(null);
 
@@ -31,7 +35,7 @@ export const TrafficStoplightPanel: React.FC<TrafficStoplightPanelProps> = ({
       <div className="panel-header-row">
         <div>
           <h2>Stoplights &amp; Live Traffic</h2>
-          <p className="muted-text">Crowdsourced intersection signals &amp; Naga corridor speeds</p>
+          <p className="muted-text">Crowdsourced intersection signals, corridor speeds &amp; flood advisories</p>
         </div>
       </div>
 
@@ -125,6 +129,48 @@ export const TrafficStoplightPanel: React.FC<TrafficStoplightPanelProps> = ({
               </div>
             </div>
           ))}
+        </div>
+      </section>
+
+      {/* Naga City Flood & Rain Advisories */}
+      <section className="section-block">
+        <h3 className="section-title">
+          <CloudRain size={16} /> Naga Flood &amp; Passability Advisories
+        </h3>
+        <div className="stack-list">
+          {floodAlerts.map((fl) => {
+            const badgeClass =
+              fl.status === 'passable' ? 'status-ok' : fl.status === 'ankle_deep' ? 'status-warn' : 'status-danger';
+            const label =
+              fl.status === 'passable' ? 'Passable' : fl.status === 'ankle_deep' ? 'Ankle-Deep' : 'Impassable';
+            return (
+              <div key={fl.id} className="card">
+                <div className="stoplight-top">
+                  <div>
+                    <strong>{fl.zone}</strong>
+                    <p className="muted-text" style={{ fontSize: 12, margin: '3px 0 0' }}>
+                      {fl.note} · by {fl.reportedBy}
+                    </p>
+                  </div>
+                  <span className={`status-badge ${badgeClass}`}>{label}</span>
+                </div>
+                <div className="stoplight-actions">
+                  <div className="quick-status-btns">
+                    {(['passable', 'ankle_deep', 'impassable'] as FloodAlert['status'][]).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        className={`mini-btn ${fl.status === st ? 'mini-btn-active' : ''}`}
+                        onClick={() => onUpdateFlood(fl.id, st)}
+                      >
+                        {st === 'passable' ? 'Passable' : st === 'ankle_deep' ? 'Ankle-Deep' : 'Impassable'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </section>
     </div>

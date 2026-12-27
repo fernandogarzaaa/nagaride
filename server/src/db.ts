@@ -1,7 +1,14 @@
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import fs from 'node:fs';
-import { INITIAL_STOPLIGHTS, INITIAL_TRAFFIC, type Stoplight, type TrafficSegment } from './data/nagaData.js';
+import {
+  INITIAL_FLOOD_ALERTS,
+  INITIAL_STOPLIGHTS,
+  INITIAL_TRAFFIC,
+  type FloodAlert,
+  type Stoplight,
+  type TrafficSegment,
+} from './data/nagaData.js';
 
 const dataDir = path.resolve(process.cwd(), 'data');
 if (!fs.existsSync(dataDir)) {
@@ -82,6 +89,15 @@ db.exec(`
     destination TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'active',
     created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS flood_alerts (
+    id TEXT PRIMARY KEY,
+    zone TEXT NOT NULL,
+    status TEXT NOT NULL,
+    note TEXT NOT NULL,
+    reported_by TEXT NOT NULL,
+    updated_at TEXT NOT NULL
   );
 `);
 
@@ -224,6 +240,16 @@ export function seedDatabase() {
       JSON.stringify(['SM City Naga', 'Ateneo de Naga University', 'Plaza Rizal (Centro)'])
     );
   }
+  const floodCount = db.prepare('SELECT COUNT(*) as c FROM flood_alerts').get() as { c: number };
+  if (floodCount.c === 0) {
+    const insertFlood = db.prepare(`
+      INSERT INTO flood_alerts (id, zone, status, note, reported_by, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `);
+    for (const f of INITIAL_FLOOD_ALERTS) {
+      insertFlood.run(f.id, f.zone, f.status, f.note, f.reportedBy, f.updatedAt);
+    }
+  }
 }
 
 export function getStoplightsFromDb(): Stoplight[] {
@@ -251,6 +277,18 @@ export function getTrafficFromDb(): TrafficSegment[] {
     delayMins: r.delay_mins,
     note: r.note,
     path: JSON.parse(r.path),
+    updatedAt: r.updated_at,
+  }));
+}
+
+export function getFloodAlertsFromDb(): FloodAlert[] {
+  const rows = db.prepare('SELECT * FROM flood_alerts').all() as any[];
+  return rows.map((r) => ({
+    id: r.id,
+    zone: r.zone,
+    status: r.status,
+    note: r.note,
+    reportedBy: r.reported_by,
     updatedAt: r.updated_at,
   }));
 }

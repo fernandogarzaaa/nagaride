@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import fs from 'node:fs';
 import { WebSocketServer, WebSocket } from 'ws';
-import { db, seedDatabase, getStoplightsFromDb, getTrafficFromDb } from './db.js';
+import { db, seedDatabase, getStoplightsFromDb, getTrafficFromDb, getFloodAlertsFromDb } from './db.js';
 import {
   NAGA_ROUTES,
   NAGA_LANDMARKS,
@@ -236,6 +236,7 @@ app.get('/api/bootstrap', (_req, res) => {
     vehicles: getAllActiveVehicles(),
     traffic: getTrafficFromDb(),
     stoplights: getStoplightsFromDb(),
+    floodAlerts: getFloodAlertsFromDb(),
     threads: getThreadsWithReplies(),
     user: user
       ? {
@@ -424,6 +425,28 @@ app.post('/api/pro/subscribe', (req, res) => {
   res.json({ isPro: true, proPlan: plan || 'monthly-99', proSince: now });
 });
 
+app.get('/api/floods', (_req, res) => {
+  res.json(getFloodAlertsFromDb());
+});
+
+app.post('/api/floods/report', (req, res) => {
+  const { id, status, note, reportedBy } = req.body;
+  if (!id || !status) {
+    res.status(400).json({ error: 'Zone id and status are required' });
+    return;
+  }
+  db.prepare('UPDATE flood_alerts SET status = ?, note = ?, reported_by = ?, updated_at = ? WHERE id = ?').run(
+    status,
+    note || `Updated by ${reportedBy || 'NagaCommuter'}`,
+    reportedBy || 'NagaCommuter',
+    new Date().toISOString(),
+    id
+  );
+  const updated = getFloodAlertsFromDb();
+  broadcast('floods:update', updated);
+  res.json(updated);
+});
+
 app.post('/api/trips/share', (req, res) => {
   const { routeCode, plateNumber, origin, destination } = req.body;
   const shareId = `TRIP-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
@@ -434,8 +457,29 @@ app.post('/api/trips/share', (req, res) => {
 
   res.status(201).json({
     shareId,
-    shareUrl: `https://nagaride.app/track/${shareId}`,
+    shareUrl: `/?trip=${shareId}`,
     status: 'active',
+  });
+});
+
+app.get('/api/trips/:shareId', (req, res) => {
+  const row = db.prepare('SELECT * FROM trip_shares WHERE id = ?').get(req.params.shareId) as any;
+  if (!row) {
+    res.status(404).json({ error: 'Shared trip not found' });
+    return;
+  }
+  const matchingVehicles = getAllActiveVehicles().filter(
+    (v) => v.routeCode === row.route_code || v.plateNumber === row.plate_number
+  );
+  res.json({
+    id: row.id,
+    routeCode: row.route_code,
+    plateNumber: row.plate_number,
+    origin: row.origin,
+    destination: row.destination,
+    status: row.status,
+    createdAt: row.created_at,
+    vehicles: matchingVehicles,
   });
 });
 

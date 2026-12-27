@@ -15,6 +15,7 @@ jobs:
           node-version: 22
       - run: npm install --prefix server && npm install --prefix client
       - run: npm run build --prefix server && npm run build --prefix client
+      - run: npm test --prefix server
 
   build-android:
     needs: build-web-and-api
@@ -28,7 +29,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - run: npm install --prefix client && npm run build --prefix client && npx --prefix client cap sync android
+      - run: cd client && npm install && npm run build && npx cap sync android
       - run: cd client/android && ./gradlew bundleRelease assembleRelease
       - uses: actions/upload-artifact@v4
         with:
@@ -45,7 +46,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --prefix client && npm run build --prefix client && npx --prefix client cap sync ios
+      - run: cd client && npm install && npm run build && npx cap sync ios
       - name: Build iOS Unsigned Archive
         run: |
           cd client/ios/App

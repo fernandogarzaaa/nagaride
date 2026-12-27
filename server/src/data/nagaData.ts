@@ -53,6 +53,15 @@ export interface Stoplight {
   updatedAt: string;
 }
 
+export interface FloodAlert {
+  id: string;
+  zone: string;
+  status: 'passable' | 'ankle_deep' | 'impassable';
+  note: string;
+  reportedBy: string;
+  updatedAt: string;
+}
+
 // Complete coverage of all 27 Barangays & key transit points across Naga City, Camarines Sur
 export const NAGA_LANDMARKS = [
   // Centro & Core Barangays
@@ -606,3 +615,47 @@ export const INITIAL_VEHICLES: LiveVehicle[] = [
     direction: 1,
   },
 ];
+
+export const INITIAL_FLOOD_ALERTS: FloodAlert[] = [
+  {
+    id: 'fl-1',
+    zone: 'Sabang – Naga River Riverside',
+    status: 'passable',
+    note: 'Dry and passable for tricycles & jeeps',
+    reportedBy: 'SabangWatch',
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: 'fl-2',
+    zone: 'Tabuco – Igualdad Lowland',
+    status: 'passable',
+    note: 'Normal drainage; watch during heavy downpour',
+    reportedBy: 'TabucoCommuter',
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: 'fl-3',
+    zone: 'Concepcion Pequeña – BMC Frontage',
+    status: 'ankle_deep',
+    note: 'Light rain pooling near gutter; jeeps passable',
+    reportedBy: 'NurseJoy_BMC',
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: 'fl-4',
+    zone: 'Mabolo – Barangay Hall Approach',
+    status: 'passable',
+    note: 'Clear and passable',
+    reportedBy: 'MaboloRider',
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: 'fl-5',
+    zone: 'Balatas – Magsaysay Low Crossing',
+    status: 'passable',
+    note: 'All lanes open',
+    reportedBy: 'BalatasDaily',
+    updatedAt: new Date().toISOString(),
+  },
+];
+

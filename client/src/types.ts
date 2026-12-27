@@ -57,6 +57,15 @@ export interface Stoplight {
   updatedAt: string;
 }
 
+export interface FloodAlert {
+  id: string;
+  zone: string;
+  status: 'passable' | 'ankle_deep' | 'impassable';
+  note: string;
+  reportedBy: string;
+  updatedAt: string;
+}
+
 export interface ThreadReply {
   id: string;
   threadId: string;
